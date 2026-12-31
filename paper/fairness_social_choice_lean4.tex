@@ -1,0 +1,122 @@
+\documentclass[10pt,letterpaper]{article}
+
+\usepackage[margin=0.92in]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!55!black,citecolor=teal!55!black,urlcolor=blue!55!black]{hyperref}
+
+\definecolor{leanbg}{HTML}{F7F8FA}
+\definecolor{leanborder}{HTML}{D0D7DE}
+\definecolor{leankw}{HTML}{0550AE}
+\definecolor{leancomment}{HTML}{57606A}
+
+\newcommand{\code}[1]{{\ttfamily\small\def\_{\textunderscore\allowbreak}#1}}
+
+\lstdefinestyle{leanstyle}{
+  backgroundcolor=\color{leanbg},
+  frame=single,
+  rulecolor=\color{leanborder},
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{leankw}\bfseries,
+  commentstyle=\color{leancomment}\itshape,
+  columns=fullflexible,
+  keepspaces=true,
+  breaklines=true,
+  breakatwhitespace=true,
+  showstringspaces=false,
+  xleftmargin=4pt,
+  xrightmargin=4pt,
+  aboveskip=6pt,
+  belowskip=6pt,
+  morekeywords={theorem,def,structure,inductive,namespace,end,let,in,by,exact,intro,rintro,rcases,refine,cases,apply,have,subst,rw,fun,Prop,Type,Bool,Nat,List,False,True,decide},
+  morecomment=[l]{--},
+  morecomment=[s]{/-}{-/},
+  literate=
+    {∀}{{$\forall$}}1
+    {∃}{{$\exists$}}1
+    {→}{{$\rightarrow$}}1
+    {↔}{{$\leftrightarrow$}}1
+    {∧}{{$\wedge$}}1
+    {∨}{{$\vee$}}1
+    {¬}{{$\neg$}}1
+    {≠}{{$\neq$}}1
+    {≤}{{$\le$}}1
+    {⟨}{{$\langle$}}1
+    {⟩}{{$\rangle$}}1
+}
+
+\title{\textbf{Fairness Floors, Contractualism, and Sen's Liberal Paradox in Lean 4}}
+
+\author{Gabriel Gessen\\
+\small Formal Ethics Verification Series --- Phase 2 (\texttt{contractualism-social-choice-lean4})}
+
+\date{December 31, 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We report a Lean~4 (\texttt{v4.37.1}) formal audit of three pillars of distributive justice and collective choice: Rawlsian Maximin, Sufficientarian dignity floors, Scanlonian Contractualism, and Amartya Sen's 1970 Liberal Paradox. Across 10 pure-kernel theorems (\code{0 sorry}, \code{0} custom axioms, \code{0 native\_decide}), Lean~4 proves that while Rawlsian Maximin blocks Nozick's Utility Monster, involuntary organ harvesting, and Parfit's Repugnant Conclusion, pure Maximin sacrifices massive gains among already-thriving individuals (\code{(81,81)} over \code{(80,1000)}). Upgrading to a Sufficientarian dignity floor~$F=50$ solves all three cases simultaneously. Finally, we prove Sen's Liberal Paradox (\code{False} for any acyclic social choice satisfying Weak Pareto and Minimal Liberty under meddlesome preferences) and exhibit a non-meddlesome rights-constrained resolution establishing the exact mathematical boundary needed for our Phase~3 Unified Moral Core.
+\end{abstract}
+
+\section{Rawlsian Maximin, Sufficientarianism, and Scanlonian Complaints}
+
+Pure Total Utilitarianism fails under extreme concentration (Utility Monster) and population dilution (Repugnant Conclusion). Formalizing~\citet{rawls1971justice} in Lean~4~\citep{demoura2021lean4} confirms that maximizing the minimum welfare (\code{minWelfare}) cleanly defeats the Utility Monster, blocks involuntary organ harvesting, and universally blocks the Repugnant Conclusion. However, \code{leximin\_thriving\_world\_edge\_case} proves that pure Maximin chooses $(81,81)$ over $(80,1000)$, throwing away $+919$ welfare for Bob to grant already-thriving Alice $+1$.
+
+Adopting a Sufficientarian dignity floor~$F$~\citep{frankfurt1987equality} (\code{SuffBetter 50}) caps worst-off priority at $F=50$ and delegates optimization above~$F$ to impartial welfare: \code{sufficientarian\_floor\_solves\_all\_three} proves it simultaneously blocks $(5,500)$, blocks $(1,\dots,1)$ for every population size~$k$, and prefers $(80,1000)$ over $(81,81)$. Complementing this, \code{scanlon\_blocks\_coercive\_organ\_harvest} and \code{scanlon\_saves\_five\_in\_symmetric\_rescue} formalize~\citet{scanlon1998owe}'s minimax individual-complaint criterion.
+
+\section{Amartya Sen's 1970 Liberal Paradox in Lean 4}
+
+\citet{sen1970impossibility} proved a hard mathematical ceiling on combining individual rights with unrestricted Pareto aggregation. Listing~\ref{lst:sen} reproduces our pure-kernel proof of \code{sen\_liberal\_paradox\_impossibility} over Sen's three states ($x$ = Prude reads, $y$ = Lewd reads, $z$ = Nobody reads): Weak Pareto forces $x > y$, Lewd's liberty forces $y > z$, and Prude's liberty forces $z > x$, yielding a strict 3-cycle (\code{False}). Conversely, \code{sen\_paradox\_resolved\_under\_non\_meddlesome\_domain} proves that restricting Pareto to non-meddlesome (rights-respecting) preferences immediately yields an acyclic ordering ($y > z > x$).
+
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[style=leanstyle, caption={Amartya Sen's 1970 Liberal Paradox proved in \code{FairnessAndSocialChoice.lean}.}, label={lst:sen}]
+theorem sen_liberal_paradox_impossibility (S : ParetianLiberalChoice)
+    (hAcyc : NoThreeCycle S.SocialBetter) :
+    False := by
+  have hxy : S.SocialBetter .x .y := S.weak_pareto .x .y (fun ag => by cases ag <;> trivial)
+  have hyz : S.SocialBetter .y .z := S.liberty_L.1 trivial
+  have hzx : S.SocialBetter .z .x := S.liberty_P.1 trivial
+  exact hAcyc .x .y .z ⟨hxy, hyz, hzx⟩
+\end{lstlisting}
+\end{minipage}
+
+\section{Complete Theorem Inventory}
+
+Table~\ref{tab:p2-inv} lists all 10 verified pure-kernel theorems in \code{FairnessAndSocialChoice.lean}.
+
+\begin{table}[h!]
+\centering
+\caption{Complete inventory of \code{FairnessAndSocialChoice.lean} (10 theorems; 0 \code{sorry}, 0 custom axioms).}
+\label{tab:p2-inv}
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}X l l@{}}
+\toprule
+\textbf{Theorem Symbol} & \textbf{Category} & \textbf{Kernel Axioms} \\
+\midrule
+\code{rawls\_maximin\_blocks\_utility\_monster} & Rawlsian Protection & None \\
+\code{rawls\_maximin\_blocks\_organ\_harvest} & Rawlsian Protection & None \\
+\code{rawls\_maximin\_blocks\_repugnant\_conclusion} & Universal Proof & None \\
+\code{leximin\_thriving\_world\_edge\_case} & Edge-Case Countermodel & None \\
+\code{sufficientarian\_floor\_solves\_all\_three} & Tier-2 Synthesis Proof & \code{propext, choice, Quot} \\
+\code{scanlon\_blocks\_coercive\_organ\_harvest} & Contractualism & None \\
+\code{scanlon\_saves\_five\_in\_symmetric\_rescue} & Contractualism & None \\
+\code{sen\_liberal\_paradox\_impossibility} & Impossibility (\code{False}) & \code{propext, choice} \\
+\code{sen\_paradox\_resolved\_under\_non\_meddlesome\_domain} & Rights-Domain Fix & \code{propext, choice} \\
+\code{fairness\_and\_social\_choice\_consistent} & Global Consistency & \code{propext, choice} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+\end{document}

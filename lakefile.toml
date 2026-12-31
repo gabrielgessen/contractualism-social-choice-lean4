@@ -1,0 +1,10 @@
+name = "contractualism-social-choice-lean4"
+version = "0.1.0"
+defaultTargets = ["ContractualismAudit"]
+
+[[lean_lib]]
+name = "ContractualismAudit"
+srcDir = "lean"
+roots = [
+  "FairnessAndSocialChoice",
+]
