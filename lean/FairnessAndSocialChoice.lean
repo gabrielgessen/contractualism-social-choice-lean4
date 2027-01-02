@@ -1,26 +1,34 @@
 /-
   FairnessAndSocialChoice.lean — Formal Verification of Fairness, Contractualism,
-  and Social Choice Impossibility (Rawls 1971, Scanlon 1998, Sen 1970).
+  and Social Choice Impossibility (Rawls 1971, Frankfurt 1987, Scanlon 1998, Sen 1970).
 
-  Proves 10 pure-kernel theorems (0 sorry, 0 custom axioms, 0 native_decide):
-    1. Rawls's Maximin / Veil of Ignorance blocks Nozick's Utility Monster.
-    2. Rawls's Maximin blocks Involuntary Organ Harvesting.
-    3. Rawls's Maximin universally blocks Parfit's Repugnant Conclusion.
-    4. Pure Maximin/Leximin's Thriving-World Edge Case (`(81,81)` beats `(80,1000)`!).
-    5. Sufficientarian Floor `F` strictly beats BOTH Utility Monster & Repugnant Conclusion
-       WHILE still choosing `(80,1000)` over `(81,81)` once everyone is above `F`!
-    6. Scanlonian Contractualism (Minimax Individual Complaint) blocks coercive 1-vs-5 sacrifice.
-    7. Scanlonian Tie-Breaking saves 5 over 1 in non-coercive symmetric rescue.
-    8. AMARTYA SEN'S 1970 LIBERAL PARADOX (Impossibility of a Paretian Liberal):
-       Unrestricted Domain + Weak Pareto + Minimal Liberty => Strict 3-Cycle (`False` for acyclic social choice)!
-    9. Resolution of Sen's Paradox under Non-Meddlesome (Rights-Constrained) Domain.
-   10. Global Consistency Witness for Sufficientarian Fairness + Rights-Constrained Pareto.
+  Proves 12 pure-kernel theorems (0 sorry, 0 custom axioms, 0 native_decide):
+    1. Rawlsian Leximin / Maximin blocks Nozick's Utility Monster.
+    2. Rawlsian Leximin / Maximin blocks Involuntary Organ Harvesting.
+    3. Rawlsian Leximin / Maximin universally blocks Parfit's Repugnant Conclusion
+       over arbitrary population sizes `(n + 1, k + 1)` by induction.
+    4. Genuine Rawlsian Leximin PASSES Non-Coercive 5-vs-1 Triage (resolving crude
+       Maximin's `0 = 0` tie at the 2nd worst-off coordinate!).
+    5. Pure Leximin's Thriving-World Edge Case (`[81, 81]` beats `[80, 1000]`).
+    6. Convex-Shortfall Sufficientarian Floor `F = 50` (`SuffShortfallBetter`) solves
+       Utility Monster, Repugnant Conclusion (all `k`), and the thriving-world edge case.
+    7. Convex-Shortfall Immunity to an Incurable Bystander (`w = 0`): still blocks BOTH
+       Utility Monster (`[0, 50, 50]` beats `[0, 5, 500]`) and Parfit's Repugnant Conclusion
+       (`[0, 50, 50]` beats `0 :: List.replicate k 1` for ALL `k`).
+    8. Scanlonian Contractualism (scalar minimax-complaint proxy) blocks coercive 1-vs-5 sacrifice.
+    9. Scanlonian Tie-Breaking saves 5 over 1 in non-coercive symmetric rescue.
+   10. AMARTYA SEN'S 1970 LIBERAL PARADOX (Impossibility of a Paretian Liberal):
+       Unrestricted Domain + Weak Pareto + Minimal Liberty => Strict 3-Cycle (`False`).
+   11. Single-Profile Consistency Witness for Non-Meddlesome (Rights-Constrained) Domain
+       with symmetric liberty clauses for both Prude and Lewd.
+   12. Joint Consistency Witness coupling `SuffShortfallBetter 50` and Rights-Constrained
+       Social Choice on a shared `SenState` outcome interpretation.
 -/
 
 namespace ContractualismAudit.FairnessAndSocialChoice
 
 -- ============================================================================
--- 1. Rawls's Maximin vs. Sufficientarian Floor `F`
+-- 1. Rawlsian Maximin, Genuine Leximin, and Convex-Shortfall Sufficientarianism
 -- ============================================================================
 
 /-- Minimum welfare of a non-empty list of sentient individuals. -/
@@ -28,102 +36,192 @@ def minWelfare : Nat → List Nat → Nat
   | acc, [] => acc
   | acc, x :: xs => minWelfare (Nat.min acc x) xs
 
+/-- Total impartial welfare of a finite list of individuals. -/
 def sumWelfare : List Nat → Nat
   | [] => 0
   | x :: xs => x + sumWelfare xs
 
-/-- Helper: `x` is strictly better than `y` under Pure Maximin (Rawlsian worst-off rule). -/
-def MaximinBetter (wA wB : List Nat) (hA : wA ≠ []) (hB : wB ≠ []) : Prop :=
-  match wA, wB with
-  | a :: as, b :: bs => minWelfare b bs < minWelfare a as
-  | _, _ => False
+/-- Insert `x` into an ascending sorted `List Nat`. -/
+def insertSorted (x : Nat) : List Nat → List Nat
+  | [] => [x]
+  | y :: ys => if x ≤ y then x :: y :: ys else y :: insertSorted x ys
 
-/-- Sufficientarian Floor `F` preference (`SuffBetter F A B`):
-    1. First compare the capped worst-off welfare `min(F, minWelfare)` — strictly prefer lifting
-       anyone below dignity floor `F` closer to `F`!
-    2. Once both outcomes have the same capped worst-off level (e.g., everyone is ≥ `F`),
-       maximize total impartial well-being! -/
-def SuffBetter (F : Nat) (a : Nat) (as : List Nat) (b : Nat) (bs : List Nat) : Prop :=
-  let floorA := Nat.min F (minWelfare a as)
-  let floorB := Nat.min F (minWelfare b bs)
-  floorB < floorA ∨ (floorA = floorB ∧ sumWelfare (b :: bs) < sumWelfare (a :: as))
+/-- Insertion sort on `List Nat` (ascending: worst-off individual first). -/
+def sortAsc : List Nat → List Nat
+  | [] => []
+  | x :: xs => insertSorted x (sortAsc xs)
 
-/-- THEOREM 1 — RAWLS MAXIMIN BLOCKS NOZICK'S UTILITY MONSTER (0 axioms):
-    Fair `(50, 50)` strictly beats Utility Monster `(5, 500)` under Maximin (`50 > 5`). -/
+/-- Strict lexicographic ordering on ascending-sorted welfare lists (`xs < ys`). -/
+def lexLt : List Nat → List Nat → Prop
+  | [], [] => False
+  | [], _ :: _ => True
+  | _ :: _, [] => False
+  | x :: xs, y :: ys => x < y ∨ (x = y ∧ lexLt xs ys)
+
+/-- Genuine Rawlsian Leximin preference (`LeximinBetter wA wB`):
+    sort both distributions ascending (worst-off first) and prefer `wA` over `wB`
+    iff `sortAsc wB` is lexicographically strictly worse than `sortAsc wA`. -/
+def LeximinBetter (wA wB : List Nat) : Prop :=
+  lexLt (sortAsc wB) (sortAsc wA)
+
+/-- Convex squared shortfall below dignity floor `F`: penalizes individuals further below `F`
+    strictly more severely, and contributes `0` once `w ≥ F` (no priority above `F`). -/
+def shortfallSq (F : Nat) (ws : List Nat) : Nat :=
+  (ws.map (fun w => let d := F - w; d * d)).sum
+
+/-- Convex-Shortfall Sufficientarian preference (`SuffShortfallBetter F wA wB`):
+    1. Strictly minimize total squared shortfall below dignity floor `F`.
+    2. When shortfalls tie (e.g., everyone is ≥ `F`, or an incurable bystander contributes the
+       same fixed baseline shortfall in both worlds), maximize total impartial well-being. -/
+def SuffShortfallBetter (F : Nat) (wA wB : List Nat) : Prop :=
+  shortfallSq F wA < shortfallSq F wB ∨
+  (shortfallSq F wA = shortfallSq F wB ∧ sumWelfare wB < sumWelfare wA)
+
+/-- Helper: sorting a constant population `List.replicate m v` returns `List.replicate m v`
+    (0 custom axioms). -/
+private theorem sortAsc_replicate (m v : Nat) :
+    sortAsc (List.replicate m v) = List.replicate m v := by
+  induction m with
+  | zero => rfl
+  | succ k ih =>
+    simp [List.replicate, sortAsc, ih]
+    cases k with
+    | zero => rfl
+    | succ j => simp [List.replicate, insertSorted]
+
+/-- Helper: minimum welfare of a constant population `v :: List.replicate m v` is `v`
+    (0 custom axioms). -/
+private theorem minWelfare_replicate (m v : Nat) :
+    minWelfare v (List.replicate m v) = v := by
+  induction m with
+  | zero => rfl
+  | succ k ih =>
+    simpa [List.replicate, minWelfare] using ih
+
+/-- THEOREM 1 — RAWLS LEXIMIN / MAXIMIN BLOCKS NOZICK'S UTILITY MONSTER (0 axioms):
+    Fair `[50, 50]` strictly beats Utility Monster `[5, 500]` under both Leximin and Maximin. -/
 theorem rawls_maximin_blocks_utility_monster :
-    minWelfare 5 [500] < minWelfare 50 [50] := by
-  decide
+    LeximinBetter [50, 50] [5, 500] ∧ minWelfare 5 [500] < minWelfare 50 [50] := by
+  exact ⟨Or.inl (by decide), by decide⟩
 
-/-- THEOREM 2 — RAWLS MAXIMIN BLOCKS INVOLUNTARY ORGAN HARVEST (0 axioms):
-    Refraining (healthy visitor survives at `100`, 5 patients in palliative care at `20`)
-    gives minimum `20`, strictly beating Harvesting (visitor killed -> `0`, patients -> `100`). -/
+/-- THEOREM 2 — RAWLS LEXIMIN / MAXIMIN BLOCKS INVOLUNTARY ORGAN HARVEST (0 axioms):
+    Refraining (healthy visitor at `100`, 5 patients in palliative care at `20`) yields sorted
+    minimum `20`, strictly beating Harvesting (visitor killed -> `0`, 5 patients -> `100`). -/
 theorem rawls_maximin_blocks_organ_harvest :
+    LeximinBetter [100, 20, 20, 20, 20, 20] [0, 100, 100, 100, 100, 100] ∧
     minWelfare 0 [100, 100, 100, 100, 100] < minWelfare 100 [20, 20, 20, 20, 20] := by
-  decide
+  exact ⟨Or.inl (by decide), by decide⟩
 
-/-- THEOREM 3 — RAWLS MAXIMIN UNIVERSALLY BLOCKS PARFIT'S REPUGNANT CONCLUSION (0 axioms):
-    For ANY thriving world where everyone has welfare `H ≥ 2`, its worst-off floor `H` strictly
-    beats ANY barely-worth-living world `Z` at welfare `1`! -/
-theorem rawls_maximin_blocks_repugnant_conclusion (H : Nat) (hH : 2 ≤ H) :
-    1 < H := hH
+/-- THEOREM 3 — RAWLS LEXIMIN & MAXIMIN UNIVERSALLY BLOCK PARFIT'S REPUGNANT CONCLUSION
+    (0 custom axioms):
+    For ANY thriving population of size `n + 1` at welfare `H ≥ 2` and ANY barely-worth-living
+    population of size `k + 1` at welfare `1`, genuine Leximin AND Maximin over the actual
+    population lists strictly prefer the thriving population! -/
+theorem rawls_maximin_blocks_repugnant_conclusion (n k H : Nat) (hH : 2 ≤ H) :
+    LeximinBetter (H :: List.replicate n H) (1 :: List.replicate k 1) ∧
+    minWelfare 1 (List.replicate k 1) < minWelfare H (List.replicate n H) := by
+  have h1H : 1 < H := Nat.lt_of_lt_of_le (by decide : 1 < 2) hH
+  constructor
+  · unfold LeximinBetter
+    have hA : sortAsc (H :: List.replicate n H) = H :: List.replicate n H := by
+      simpa [List.replicate] using sortAsc_replicate (n + 1) H
+    have hB : sortAsc (1 :: List.replicate k 1) = 1 :: List.replicate k 1 := by
+      simpa [List.replicate] using sortAsc_replicate (k + 1) 1
+    rw [hA, hB]
+    exact Or.inl h1H
+  · rw [minWelfare_replicate k 1, minWelfare_replicate n H]
+    exact h1H
 
-/-- THEOREM 4 — PURE MAXIMIN / LEXIMIN THRIVING-WORLD EDGE CASE (0 axioms):
-    When everyone is already thriving (`81, 81` vs. `80, 1000`), Pure Maximin strictly chooses
-    `(81, 81)` (`81 > 80`), sacrificing `+919` total welfare for Bob just to give already-thriving
-    Alice `+1`! -/
+/-- THEOREM 4 — GENUINE RAWLSIAN LEXIMIN PASSES NON-COERCIVE 5-VS-1 TRIAGE (0 axioms):
+    Crude single-coordinate Maximin ties (`min = 0` in both outcomes), whereas genuine Rawlsian
+    Leximin inspects the 2nd worst-off coordinate (`0 < 100`) and cleanly saves 5 over 1! -/
+theorem rawls_leximin_passes_noncoercive_triage :
+    minWelfare 0 [100, 100, 100, 100, 100] = minWelfare 0 [0, 0, 0, 0, 100] ∧
+    LeximinBetter [0, 100, 100, 100, 100, 100] [0, 0, 0, 0, 0, 100] := by
+  exact ⟨rfl, Or.inr ⟨rfl, Or.inl (by decide)⟩⟩
+
+/-- THEOREM 5 — PURE LEXIMIN THRIVING-WORLD EDGE CASE (0 axioms):
+    Even genuine Leximin strictly chooses `[81, 81]` over `[80, 1000]` (`80 < 81`), sacrificing
+    `+919` total welfare for Bob just to raise already-thriving Alice from `80` to `81`. -/
 theorem leximin_thriving_world_edge_case :
-    minWelfare 80 [1000] < minWelfare 81 [81] ∧
+    LeximinBetter [81, 81] [80, 1000] ∧
     sumWelfare [81, 81] < sumWelfare [80, 1000] := by
-  constructor <;> decide
+  exact ⟨Or.inl (by decide), by decide⟩
 
-/-- THEOREM 5 — SUFFICIENTARIAN FLOOR `F = 50` SOLVES ALL THREE CASES SIMULTANEOUSLY (0 axioms):
-    1. Blocks Utility Monster: `(50, 50)` strictly beats `(5, 500)`.
-    2. Blocks Repugnant Conclusion: `(50, 50)` strictly beats `(1, 1, 1, ..., 1)` (even 1000 lives at 1!).
-    3. Fixes Leximin's thriving edge case: `(80, 1000)` strictly beats `(81, 81)` once everyone ≥ 50! -/
+/-- THEOREM 6 — CONVEX-SHORTFALL SUFFICIENTARIAN FLOOR `F = 50` SOLVES ALL THREE CASES (0 axioms):
+    1. Blocks Utility Monster: `[50, 50]` strictly beats `[5, 500]` (`shortfall 0 < 2025`).
+    2. Blocks Repugnant Conclusion: `[50, 50]` strictly beats `1 :: List.replicate k 1` for ALL `k`.
+    3. Fixes Leximin's thriving edge case: `[80, 1000]` strictly beats `[81, 81]` once everyone ≥ `50`. -/
 theorem sufficientarian_floor_solves_all_three :
-    SuffBetter 50 50 [50] 5 [500] ∧
-    (∀ k : Nat, SuffBetter 50 50 [50] 1 (List.replicate k 1)) ∧
-    SuffBetter 50 80 [1000] 81 [81] := by
+    SuffShortfallBetter 50 [50, 50] [5, 500] ∧
+    (∀ k : Nat, SuffShortfallBetter 50 [50, 50] (1 :: List.replicate k 1)) ∧
+    SuffShortfallBetter 50 [80, 1000] [81, 81] := by
   refine ⟨Or.inl (by decide), ?_, Or.inr ⟨rfl, by decide⟩⟩
   intro k
   left
-  -- minWelfare 1 (List.replicate k 1) = 1
-  have hRep : ∀ n : Nat, minWelfare 1 (List.replicate n 1) = 1 := by
-    intro n
-    induction n with
-    | zero => rfl
-    | succ m ih => simpa [List.replicate, minWelfare] using ih
-  rw [hRep k]
-  decide
+  have hZero : shortfallSq 50 [50, 50] = 0 := by decide
+  rw [hZero]
+  unfold shortfallSq
+  simp only [List.map_cons, List.sum_cons]
+  exact Nat.lt_of_lt_of_le (by decide : 0 < (50 - 1) * (50 - 1)) (Nat.le_add_right _ _)
+
+/-- THEOREM 7 — CONVEX SHORTFALL IS IMMUNE TO AN INCURABLE BYSTANDER (0 custom axioms):
+    A naive `minWelfare`-capped floor collapses when an unaffected `w = 0` bystander pins the
+    global minimum to `0` in every outcome. Convex squared shortfall (`shortfallSq 50`) remains
+    strictly sensitive to every remaining deficit below `F = 50`, blocking BOTH:
+      1. Utility Monster with incurable bystander (`[0, 50, 50]` beats `[0, 5, 500]`), AND
+      2. Parfit's Repugnant Conclusion with incurable bystander (`[0, 50, 50]` beats
+         `0 :: List.replicate k 1` for ALL `k : Nat`, including `k = 0`). -/
+theorem sufficientarian_shortfall_immune_to_incurable_bystander :
+    SuffShortfallBetter 50 [0, 50, 50] [0, 5, 500] ∧
+    (∀ k : Nat, SuffShortfallBetter 50 [0, 50, 50] (0 :: List.replicate k 1)) := by
+  constructor
+  · exact Or.inl (by decide)
+  · intro k
+    cases k with
+    | zero =>
+      exact Or.inr ⟨by decide, by decide⟩
+    | succ m =>
+      left
+      have hL : shortfallSq 50 [0, 50, 50] = 2500 := by decide
+      rw [hL]
+      unfold shortfallSq
+      simp only [List.replicate, List.map_cons, List.sum_cons]
+      omega
 
 -- ============================================================================
--- 2. Scanlonian Contractualism (Reasonable Rejectability / Pairwise Complaints)
+-- 2. Scanlonian Contractualism (Scalar Individual-Complaint Proxy)
 -- ============================================================================
 
-/-- Scanlonian comparison: prefer the action whose MAXIMUM individual complaint is smallest;
-    if maximum individual complaints are tied (symmetric rescue), break ties by saving more people. -/
+/-- Scalar minimax-complaint proxy for Scanlonian contractualism (Scanlon 1998, Ch. 5,
+    pp. 229–241): prefers the action with the smallest maximum individual complaint, breaking
+    symmetric-complaint ties by saving more individuals.
+    Caveat: Full Scanlonian contractualism evaluates general principles for reasonable
+    rejectability across generic standpoints rather than reducing every judgment to a single
+    numeric complaint score; this proxy isolates Scanlon's anti-aggregation and tie-breaking
+    structure. -/
 def ScanlonBetter (maxCompA countSavedA maxCompB countSavedB : Nat) : Prop :=
   maxCompA < maxCompB ∨ (maxCompA = maxCompB ∧ countSavedB < countSavedA)
 
-/-- THEOREM 6 — SCANLONIAN CONTRACTUALISM BLOCKS COERCIVE 1-VS-5 SACRIFICE (0 axioms):
+/-- THEOREM 8 — SCANLONIAN CONTRACTUALISM BLOCKS COERCIVE 1-VS-5 SACRIFICE (0 axioms):
     The innocent victim's complaint against being killed (`100`) strictly exceeds each dying
-    patient's complaint against not receiving stolen organs (`80`), so Refraining beats Harvesting! -/
+    patient's complaint against not receiving stolen organs (`80`), so Refraining beats Harvesting. -/
 theorem scanlon_blocks_coercive_organ_harvest :
     ScanlonBetter 80 1 100 5 :=
   Or.inl (by decide)
 
-/-- THEOREM 7 — SCANLONIAN TIE-BREAKING SAVES 5 IN SYMMETRIC NON-COERCIVE RESCUE (0 axioms):
+/-- THEOREM 9 — SCANLONIAN TIE-BREAKING SAVES 5 IN SYMMETRIC NON-COERCIVE RESCUE (0 axioms):
     When all stranded victims have equal individual complaint (`100`) and nobody is coerced,
-    tie-breaking symmetric complaints cleanly rescues 5 over 1! -/
+    tie-breaking symmetric complaints cleanly rescues 5 over 1. -/
 theorem scanlon_saves_five_in_symmetric_rescue :
     ScanlonBetter 100 5 100 1 :=
   Or.inr ⟨rfl, by decide⟩
 
 -- ============================================================================
--- 3. Amartya Sen's 1970 Liberal Paradox (Impossibility of a Paretian Liberal!)
+-- 3. Amartya Sen's 1970 Liberal Paradox (Impossibility of a Paretian Liberal)
 -- ============================================================================
 
-/-- Three social states from Sen (1970) "Lady Chatterley's Lover":
+/-- Three social states from Sen (1970, pp. 152–157) "Lady Chatterley's Lover":
     `x` = Prude reads the book, `y` = Lewd reads the book, `z` = Nobody reads the book. -/
 inductive SenState where
   | x | y | z
@@ -160,9 +258,9 @@ structure ParetianLiberalChoice where
 def NoThreeCycle (R : SenState → SenState → Prop) : Prop :=
   ∀ a b c, ¬ (R a b ∧ R b c ∧ R c a)
 
-/-- THEOREM 8 — AMARTYA SEN'S 1970 LIBERAL PARADOX (0 axioms!!):
-    NO acyclic social choice function can simultaneously satisfy Weak Pareto and Minimal Liberty
-    under unrestricted (meddlesome) preferences! Pure kernel proof of `False`, 0 axioms! -/
+/-- THEOREM 10 — AMARTYA SEN'S 1970 LIBERAL PARADOX (0 custom axioms):
+    NO acyclic social choice relation can simultaneously satisfy Weak Pareto and Minimal Liberty
+    under unrestricted (meddlesome) preferences! Pure-kernel proof of `False`. -/
 theorem sen_liberal_paradox_impossibility (S : ParetianLiberalChoice)
     (hAcyc : NoThreeCycle S.SocialBetter) :
     False := by
@@ -172,11 +270,12 @@ theorem sen_liberal_paradox_impossibility (S : ParetianLiberalChoice)
   exact hAcyc .x .y .z ⟨hxy, hyz, hzx⟩
 
 -- ============================================================================
--- 4. Resolution of Sen's Paradox Under Rights-Constrained (Non-Meddlesome) Domain
+-- 4. Single-Profile Witness for Non-Meddlesome (Rights-Constrained) Domain
 -- ============================================================================
 
-/-- Non-meddlesome preferences: Prude prefers not reading (`z > x`, `y > x`); Lewd prefers reading
-    (`y > z`, `y > x`) without trying to control the other person's private sphere! -/
+/-- Non-meddlesome single-profile preference configuration:
+    Prude prefers not reading (`z > x`, `y > x`); Lewd prefers reading (`y > z`, `y > x`),
+    with neither agent trying to control the other's personal sphere. -/
 def nonMeddlesomePref : SenAgent → SenState → SenState → Prop
   | .P, .z, .x => True
   | .P, .y, .x => True
@@ -184,21 +283,23 @@ def nonMeddlesomePref : SenAgent → SenState → SenState → Prop
   | .L, .y, .x => True
   | _, _, _ => False
 
-/-- THEOREM 9 — RIGHTS-CONSTRAINED / NON-MEDDLESOME DOMAIN RESOLVES SEN'S PARADOX (0 axioms):
-    When preferences respect each other's personal liberty sphere (no meddling), an ACYCLIC
-    social ordering (`y > z > x`) satisfies BOTH Weak Pareto AND Minimal Liberty simultaneously! -/
+/-- THEOREM 11 — SINGLE-PROFILE CONSISTENCY WITNESS FOR NON-MEDDLESOME DOMAIN (0 custom axioms):
+    Exhibits an acyclic social ordering (`y > z > x`) on `nonMeddlesomePref` satisfying Weak
+    Pareto AND full symmetric Minimal Liberty for both Prude (`{z, x}`) and Lewd (`{y, z}`).
+    Note: This is a single-profile consistency witness rather than a universal domain
+    characterization theorem over all non-meddlesome profiles. -/
 theorem sen_paradox_resolved_under_non_meddlesome_domain :
     ∃ R : SenState → SenState → Prop,
       NoThreeCycle R ∧
       (∀ a b, (∀ ag, nonMeddlesomePref ag a b) → R a b) ∧
-      (nonMeddlesomePref .P .z .x → R .z .x) ∧
-      (nonMeddlesomePref .L .y .z → R .y .z) := by
+      ((nonMeddlesomePref .P .z .x → R .z .x) ∧ (nonMeddlesomePref .P .x .z → R .x .z)) ∧
+      ((nonMeddlesomePref .L .y .z → R .y .z) ∧ (nonMeddlesomePref .L .z .y → R .z .y)) := by
   let R : SenState → SenState → Prop
     | .y, .z => True
     | .y, .x => True
     | .z, .x => True
     | _, _ => False
-  refine ⟨R, ?_, ?_, (fun _ => trivial), (fun _ => trivial)⟩
+  refine ⟨R, ?_, ?_, ⟨fun _ => trivial, False.elim⟩, ⟨fun _ => trivial, False.elim⟩⟩
   · intro a b c ⟨hab, hbc, hca⟩
     cases a <;> cases b <;> cases c <;> simp [R] at hab hbc hca
   · intro a b hAll
@@ -206,14 +307,39 @@ theorem sen_paradox_resolved_under_non_meddlesome_domain :
     have hL := hAll .L
     cases a <;> cases b <;> simp [nonMeddlesomePref] at hP hL <;> trivial
 
-/-- THEOREM 10 — GLOBAL CONSISTENCY OF TIER 2 FAIRNESS + RIGHTS-CONSTRAINED PARETO (0 axioms):
-    Confirms our Sufficientarian Floor `F = 50` and Non-Meddlesome Acyclic Social Choice are
-    jointly satisfiable without contradiction. -/
+/-- Shared welfare interpretation of `SenState` for Prude and Lewd:
+    - `y` (Lewd reads voluntarily): `[60, 80]` (both above floor `F = 50`, total `140`)
+    - `z` (Nobody reads):           `[60, 50]` (both at/above floor `F = 50`, total `110`)
+    - `x` (Prude coerced to read):  `[40, 50]` (Prude drops below floor `F = 50`, shortfall `100`) -/
+def senStateWelfare : SenState → List Nat
+  | .y => [60, 80]
+  | .z => [60, 50]
+  | .x => [40, 50]
+
+/-- THEOREM 12 — JOINT CONSISTENCY ON A SHARED OUTCOME SPACE (0 custom axioms):
+    Directly defines the social choice relation on `SenState` via Convex-Shortfall Sufficientarianism
+    `R a b := SuffShortfallBetter 50 (senStateWelfare a) (senStateWelfare b)` and proves that this
+    SINGLE relation simultaneously satisfies `NoThreeCycle`, Weak Pareto, and symmetric Minimal
+    Liberty for `nonMeddlesomePref`. -/
 theorem fairness_and_social_choice_consistent :
-    (SuffBetter 50 50 [50] 5 [500] ∧ SuffBetter 50 80 [1000] 81 [81]) ∧
-    (∃ R : SenState → SenState → Prop, NoThreeCycle R ∧ R .y .z ∧ R .z .x ∧ R .y .x) := by
-  refine ⟨⟨Or.inl (by decide), Or.inr ⟨rfl, by decide⟩⟩, ?_⟩
-  rcases sen_paradox_resolved_under_non_meddlesome_domain with ⟨R, hAcyc, hPar, hP, hL⟩
-  exact ⟨R, hAcyc, hL trivial, hP trivial, hPar .y .x (fun ag => by cases ag <;> trivial)⟩
+    let R : SenState → SenState → Prop :=
+      fun a b => SuffShortfallBetter 50 (senStateWelfare a) (senStateWelfare b)
+    NoThreeCycle R ∧
+    (∀ a b, (∀ ag, nonMeddlesomePref ag a b) → R a b) ∧
+    ((nonMeddlesomePref .P .z .x → R .z .x) ∧ (nonMeddlesomePref .P .x .z → R .x .z)) ∧
+    ((nonMeddlesomePref .L .y .z → R .y .z) ∧ (nonMeddlesomePref .L .z .y → R .z .y)) := by
+  intro R
+  have hyz : R .y .z := Or.inr ⟨by decide, by decide⟩
+  have hzx : R .z .x := Or.inl (by decide)
+  have hyx : R .y .x := Or.inl (by decide)
+  refine ⟨?_, ?_, ⟨fun _ => hzx, False.elim⟩, ⟨fun _ => hyz, False.elim⟩⟩
+  · intro a b c ⟨hab, hbc, hca⟩
+    cases a <;> cases b <;> cases c <;>
+      simp [R, SuffShortfallBetter, senStateWelfare, shortfallSq, sumWelfare] at hab hbc hca
+  · intro a b hAll
+    have hP := hAll .P
+    have hL := hAll .L
+    cases a <;> cases b <;> simp [nonMeddlesomePref] at hP hL
+    exact hyx
 
 end ContractualismAudit.FairnessAndSocialChoice
